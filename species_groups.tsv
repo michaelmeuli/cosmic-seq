@@ -13,3 +13,4 @@ Mycobacterium kansasii complex	M. kansasii complex	Mycobacterium gastri		16S ide
 Mycobacteroides	M. chelonae/abscessus complex		670516	NCBI genus Mycobacteroides (Gupta et al. 2018) = M. chelonae-abscessus complex; NCBI has no group node for it
 Corynebacterium	Corynebacterium		1716	NCBI genus Corynebacterium (family Corynebacteriaceae); the 16S call is the genus
 Nocardia	Nocardia		1817	NCBI genus Nocardia (family Nocardiaceae); the 16S call is the genus
+Mycobacterium (subgen. Mycolicibacterium)	M. fortuitum complex		1866885	NCBI subgenus Mycolicibacterium (common name "Mycobacterium fortuitum complex"); all its species get the label

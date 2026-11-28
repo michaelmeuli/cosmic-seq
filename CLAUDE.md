@@ -16,7 +16,7 @@ See README.md. Easy to get wrong:
 - The GTDB family Mycobacteriaceae includes Corynebacterium, Nocardia, Rhodococcus etc.; filter on `genus` for mycobacteria.
 - `scripts/04` species groups = **NCBI** species groups + the curated `species_groups.tsv` (display labels; `taxid` rows
   make another NCBI taxon a group: genus Mycobacteroides 670516 = chelonae-abscessus complex; genus Corynebacterium 1716,
-  label just "Corynebacterium"; genus Nocardia 1817, label just "Nocardia"; hand-listed kansasii complex and synonyms). GTDB is not used for groups (no complex rank). Species use GTDB's genus *Mycobacterium*
+  label just "Corynebacterium"; genus Nocardia 1817, label just "Nocardia"; subgenus "Mycobacterium (subgen. Mycolicibacterium)" 1866885, label "M. fortuitum complex" for all its species; hand-listed kansasii complex and synonyms). GTDB is not used for groups (no complex rank). Species use GTDB's genus *Mycobacterium*
   (`cosmic_seq/names.py` maps Mycobacteroides etc.; keep its synonym list in sync with cosmic-files
   `MYCOBACTERIUM_SYNONYMS`). One group per species: the output is the species -> group lookup of cosmic-files; a curated
   species already in an NCBI group needs `override` in its note.

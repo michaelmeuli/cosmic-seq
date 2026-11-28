@@ -1,5 +1,6 @@
 #!/usr/bin/env python
-"""Species groups (complexes) of the family Mycobacteriaceae: NCBI taxonomy plus the curated table of the repo.
+"""Species groups (complexes) of the family Mycobacteriaceae (plus curated extra NCBI taxa): NCBI taxonomy plus the
+curated table of the repo.
 
 1. NCBI Datasets taxonomy API: every SPECIES_GROUP / SPECIES_SUBGROUP node below the family (found, not listed by hand);
 2. for each group, every node of rank SPECIES below it; placeholders ("Mycobacterium sp. ...", "cf.", quoted isolate
@@ -8,7 +9,7 @@
    M. yongonense -> M. intracellulare subsp.; M. massiliense, M. bolletii -> M. abscessus subsp.), and old deflines
    still use the species names;
 3. NCBI taxa of another rank that serve as a complex, named by a `taxid` row of the curated table (genus
-   Mycobacteroides, 670516 = the M. chelonae-abscessus complex): their species are collected the same way (source
+   Mycobacteroides, 670516 = the M. chelonae-abscessus complex; genera Corynebacterium, 1716, and Nocardia, 1817, outside the family): their species are collected the same way (source
    ncbi); the node's NCBI name must equal the row's `group`;
 4. the curated `species_groups.tsv` of the repo adds the groups NCBI lacks (kansasii) and synonyms, and gives every
    group its display label. A curated species that is also in an NCBI group is an error unless its note says

@@ -75,7 +75,9 @@ and adds what the NCBI groups lack:
 - a row with a `taxid` makes an NCBI taxon of another rank a group, its species collected like those of a species group
   (source `ncbi`). The M. chelonae-abscessus complex has no NCBI group node, but it is the NCBI genus *Mycobacteroides*
   (taxid 670516: abscessus, chelonae, franklinii, immunogenum, salmoniphilum, saopaulense, stephanolepidis,
-  `[Mycobacterium] fukienense`, `[Mycobacterium] runyonii`). The script checks that the NCBI name of the taxid equals
+  `[Mycobacterium] fukienense`, `[Mycobacterium] runyonii`). Genera *Corynebacterium* (taxid 1716) and *Nocardia*
+  (taxid 1817), both outside the NCBI family, are groups the same way, labelled just "Corynebacterium" / "Nocardia", so
+  16S calls name only the genus. The script checks that the NCBI name of the taxid equals
   `group`;
 - a row with a `species` adds it by hand: the M. kansasii complex (not in NCBI). A curated species that is also in an
   NCBI group (subspecies names included) stops the script unless its note says `override`.

@@ -12,6 +12,9 @@ See README.md. Easy to get wrong:
   text the quote of `5'` is sometimes lost and the sequence starts on the next line.
 - `cosmic_seq/insilico.py` started from `hsp65-refalign/hsp65_refalign/insilico.py` but returns all products and prefilters;
   it is not kept in sync with it.
+- `amplicons.tsv` column `fallback=homology` (16S species-ID pairs only) makes step 3 add the region homologous to the
+  H37Rv product for genomes without a primer product (`cosmic_seq/homology.py`, header tag `method=homology`; not
+  primer-validated). It needs the H37Rv genome (`--h37rv`). Bump `HOMOLOGY_VERSION` in step 3 when its results change.
 - Direction in `primers.tsv` is the role in the pair (forward / reverse as the protocol names them), not the strand of the gene.
 - The GTDB family Mycobacteriaceae includes Corynebacterium, Nocardia, Rhodococcus etc.; filter on `genus` for mycobacteria.
 - `scripts/04` species groups = **NCBI** species groups + the curated `species_groups.tsv` (display labels; `taxid` rows

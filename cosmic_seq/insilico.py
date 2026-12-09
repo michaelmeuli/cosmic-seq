@@ -98,6 +98,7 @@ class Product:
     mismatches_forward: int
     mismatches_reverse: int
     sequence: str  # 5'->3' from the forward primer to the reverse complement of the reverse primer, primers included
+    method: str = "pcr"  # "homology": found by `homology.py` (mismatches are then primer edits, gaps included)
 
     @property
     def length(self) -> int:

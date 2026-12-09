@@ -54,6 +54,22 @@ are merged (`copies`). The sequence runs from the forward to the reverse primer 
 the primers, not the primer sequence. The mismatches of each record are in the FASTA header and in `amplicons.tsv`;
 filter on them when a strict reference set is needed.
 
+**Homology fallback.** Genomes outside a primer's scope often fail that rule but are amplified in the lab anyway, and
+their reads then find no reference. For example, *Corynebacterium durum* has 4 substitutions under Mbak259r and a 2-nt
+indel under Mbak264r, so its Mbak14 reads matched NCBI's *C. durum* 16S but nothing from GTDB. Amplicons with
+`fallback=homology` in `amplicons.tsv` (the 16S species-identification pairs: Mbak283f/264r, Mbak283f/259r,
+IMMF/IMMR2, Bact1098s/1525a) give such a genome the region homologous to the H37Rv product instead
+(`cosmic_seq/homology.py`). The steps:
+
+- **Seeds:** exact 16-mers of the H37Rv product.
+- **Anchors:** each primer plus 20 inner bases is aligned with gaps; the primer may carry at most half its length in
+  edits.
+- **Region check:** the region must be within ±25 % of the H37Rv length and ≥ 70 % identical to it.
+
+These records carry `method=homology` in the FASTA header and in `amplicons.tsv`; their mismatches count primer edits,
+gaps included. `coverage.tsv` counts them in `with_product_homology`. They are not primer-validated: drop them for a
+strict set. Pairs with paralogs (hsp65) or exact resistance loci have no fallback.
+
 ## Species groups
 
 Step 4 asks the NCBI Datasets taxonomy API for every `SPECIES_GROUP` / `SPECIES_SUBGROUP` below Mycobacteriaceae (taxid

@@ -6,12 +6,16 @@ Input: `primers.tsv` / `amplicons.tsv` (checked by 02), the representative list 
 used as species) and the genomes in the shared NCBI dataset directory. For each genome and primer pair every product with at most --max-mismatches substitutions
 per primer and at most --max-product bp is found; of these the products with the fewest mismatches are kept
 (copies of rRNA operons tie; weaker products are paralogs or unrelated loci). Sequences run from the forward
-primer to the reverse primer, primers included.
+primer to the reverse primer, primers included. Amplicons with `fallback=homology` in amplicons.tsv (16S species
+identification) give a genome without a primer product the region homologous to the H37Rv product instead
+(`cosmic_seq/homology.py`; header tag `method=homology`, mismatches = primer edits with gaps).
 
 Output directory (default output/cosmic-seq/results/references):
-  fasta/<amplicon>.fasta   one record per distinct sequence of a genome: >accession|amplicon|n species [length, mismatches, copies]
-  amplicons.tsv            one row per record (amplicon, accession, genus, species, length, mismatches, copies, contig, start, end, strand)
-  coverage.tsv             per amplicon: genomes with a product in total, in genus Mycobacterium, without mismatch; length range
+  fasta/<amplicon>.fasta   one record per distinct sequence of a genome: >accession|amplicon|n species [length, mismatches, copies(, method)]
+  amplicons.tsv            one row per record (amplicon, accession, genus, species, length, mismatches, copies, contig, start, end, strand,
+                           method)
+  coverage.tsv             per amplicon: genomes with a product in total, in genus Mycobacterium, without mismatch, by homology
+                           only; length range
   missing_genomes.tsv      representatives without a genome on disk
   per_genome.jsonl         cache: one line per finished genome, so a rerun only processes new genomes
 
@@ -31,21 +35,39 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # repo root: the cosmic_seq package
 
-from cosmic_seq import AMPLICONS_TSV, EXTRA_GENOMES_TSV, OUTPUT_REFERENCES, PRIMERS_TSV, REPO, REPRESENTATIVES_TSV  # noqa: E402
+from cosmic_seq import AMPLICONS_TSV, EXTRA_GENOMES_TSV, H37RV_ACCESSION, OUTPUT_REFERENCES, PRIMERS_TSV, REPO, REPRESENTATIVES_TSV  # noqa: E402
 from cosmic_seq.genomes import load_genomes  # noqa: E402
 from cosmic_seq.insilico import MAX_MISMATCHES, MAX_PRODUCT  # noqa: E402
 from cosmic_seq.kansasii_paths import MANIFEST_SCRIPT, NCBI_DATASET  # noqa: E402
 from cosmic_seq.tables import Amplicon, Primer, genome_fasta, genome_products, load_amplicons, load_primers  # noqa: E402
 
 Record = dict[str, "str | int"]  # one distinct product sequence of a genome
+HOMOLOGY_VERSION = 1  # bump when cosmic_seq/homology.py changes its results: cached genomes are then redone
 MYCOBACTERIUM = "Mycobacterium"
 
 
+def h37rv_templates(genome_dir: Path, primers: dict[str, Primer], amplicons: dict[str, Amplicon],
+                    max_mismatches: int, max_product: int) -> dict[str, str]:
+    """{amplicon: H37Rv product} of the amplicons with a homology fallback; fails if one has no product there."""
+    wanted = {name: a for name, a in amplicons.items() if a.fallback == "homology"}
+    if not wanted:
+        return {}
+    fasta = genome_fasta(genome_dir)
+    if fasta is None:
+        raise SystemExit(f"no H37Rv genome in {genome_dir} (needed for the homology fallback; run scripts/01)")
+    templates: dict[str, str] = {}
+    for name, found in genome_products(fasta, primers, wanted, max_mismatches, max_product).items():
+        if not found:
+            raise SystemExit(f"amplicon {name} has fallback=homology but no product on H37Rv")
+        templates[name] = min(found, key=lambda p: (p.contig, p.start)).sequence
+    return templates
+
+
 def run_genome(accession: str, fasta: str, primers: dict[str, Primer], amplicons: dict[str, Amplicon],
-               max_mismatches: int, max_product: int) -> tuple[str, list[Record]]:
+               max_mismatches: int, max_product: int, templates: dict[str, str]) -> tuple[str, list[Record]]:
     """Distinct best products of one genome; identical copies are merged and counted."""
     records: list[Record] = []
-    for name, found in genome_products(Path(fasta), primers, amplicons, max_mismatches, max_product).items():
+    for name, found in genome_products(Path(fasta), primers, amplicons, max_mismatches, max_product, templates).items():
         merged: dict[str, Record] = {}
         for product in sorted(found, key=lambda p: (p.contig, p.start)):
             if product.sequence in merged:
@@ -54,15 +76,18 @@ def run_genome(accession: str, fasta: str, primers: dict[str, Primer], amplicons
             merged[product.sequence] = {
                 "amplicon": name, "length": product.length, "mismatches_forward": product.mismatches_forward,
                 "mismatches_reverse": product.mismatches_reverse, "copies": 1, "contig": product.contig,
-                "start": product.start + 1, "end": product.end, "strand": product.strand, "sequence": product.sequence}
+                "start": product.start + 1, "end": product.end, "strand": product.strand, "method": product.method,
+                "sequence": product.sequence}
         records += list(merged.values())
     return accession, records
 
 
-def settings_key(primers: dict[str, Primer], amplicons: dict[str, Amplicon], max_mismatches: int, max_product: int) -> str:
-    """Changes whenever a primer sequence, a pairing or a search limit changes: cached genomes are then redone."""
-    text = json.dumps([[a.name, primers[a.forward].sequence, primers[a.reverse].sequence] for a in amplicons.values()]
-                      + [max_mismatches, max_product])
+def settings_key(primers: dict[str, Primer], amplicons: dict[str, Amplicon], max_mismatches: int, max_product: int,
+                 templates: dict[str, str]) -> str:
+    """Changes whenever a primer sequence, a pairing, a fallback or a search limit changes: cached genomes are then redone."""
+    text = json.dumps([[a.name, primers[a.forward].sequence, primers[a.reverse].sequence, a.fallback, templates.get(a.name, "")]
+                       for a in amplicons.values()]
+                      + [max_mismatches, max_product, HOMOLOGY_VERSION])
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
@@ -88,6 +113,8 @@ def main() -> int:
     parser.add_argument("--extra", type=Path, default=EXTRA_GENOMES_TSV,
                         help="curated genomes added to the representatives (accession, label, reason); label = species")
     parser.add_argument("--genomes", type=Path, default=NCBI_DATASET, help="directory with <accession>/*_genomic.fna")
+    parser.add_argument("--h37rv", type=Path, help="H37Rv genome directory (homology fallback templates; "
+                        f"default <genomes>/{H37RV_ACCESSION})")
     parser.add_argument("--accession", nargs="+", help="only these accessions of the representative list or extra_genomes.tsv")
     parser.add_argument("--limit", type=int, help="only the first N genomes (test runs)")
     parser.add_argument("--max-mismatches", type=int, default=MAX_MISMATCHES, help="substitutions allowed per primer")
@@ -109,7 +136,9 @@ def main() -> int:
         genomes = genomes[:args.limit]
 
     args.out.mkdir(parents=True, exist_ok=True)
-    key = settings_key(primers, amplicons, args.max_mismatches, args.max_product)
+    templates = h37rv_templates(args.h37rv or args.genomes / H37RV_ACCESSION, primers, amplicons, args.max_mismatches,
+                                args.max_product)
+    key = settings_key(primers, amplicons, args.max_mismatches, args.max_product, templates)
     cache_path = args.out / "per_genome.jsonl"
     cache = {} if args.fresh else load_cache(cache_path, key)
 
@@ -126,8 +155,8 @@ def main() -> int:
 
     if todo:
         with cache_path.open("w" if args.fresh else "a") as handle, ProcessPoolExecutor(max_workers=args.jobs) as pool:
-            futures = [pool.submit(run_genome, acc, str(fastas[acc]), primers, amplicons, args.max_mismatches, args.max_product)
-                       for acc in todo]
+            futures = [pool.submit(run_genome, acc, str(fastas[acc]), primers, amplicons, args.max_mismatches, args.max_product,
+                                   templates) for acc in todo]
             for done, future in enumerate(as_completed(futures), start=1):
                 accession, records = future.result()
                 cache[accession] = records
@@ -142,7 +171,7 @@ def main() -> int:
     for old in fasta_dir.glob("*.fasta"):
         old.unlink()
     columns = ["amplicon", "accession", "genus", "species", "record", "length", "mismatches_forward", "mismatches_reverse",
-               "copies", "contig", "start", "end", "strand"]
+               "copies", "contig", "start", "end", "strand", "method"]
     by_amplicon: dict[str, list[tuple[dict[str, str], Record]]] = {name: [] for name in amplicons}
     for genome in genomes:
         for record in cache.get(genome["accession"], []):
@@ -153,7 +182,8 @@ def main() -> int:
         writer.writerow(columns)
         coverage = csv.writer(cov, delimiter="\t", lineterminator="\n")
         coverage.writerow(["amplicon", "target", "scope", "documented_bp", "genomes", "genomes_with_product", "mycobacterium_genomes",
-                           "mycobacterium_with_product", "with_product_no_mismatch", "distinct_sequences", "min_bp", "median_bp", "max_bp"])
+                           "mycobacterium_with_product", "with_product_no_mismatch", "with_product_homology", "distinct_sequences",
+                           "min_bp", "median_bp", "max_bp"])
         n_myco = sum(g["genus"] == MYCOBACTERIUM and g["accession"] in fastas for g in genomes)
         for name, amplicon in amplicons.items():
             rows = by_amplicon[name]
@@ -164,16 +194,20 @@ def main() -> int:
                         acc = genome["accession"]
                         counter[acc] = counter.get(acc, 0) + 1
                         record_id = f"{acc}|{name}|{counter[acc]}"
+                        method = "" if record["method"] == "pcr" else f" method={record['method']}"
                         fasta_out.write(f">{record_id} {genome['species']} [length={record['length']} "
-                                        f"mismatches={record['mismatches_forward']}+{record['mismatches_reverse']} copies={record['copies']}]\n")
+                                        f"mismatches={record['mismatches_forward']}+{record['mismatches_reverse']} copies={record['copies']}"
+                                        f"{method}]\n")
                         sequence = str(record["sequence"])
                         fasta_out.write("\n".join(sequence[i:i + 80] for i in range(0, len(sequence), 80)) + "\n")
                         writer.writerow([name, acc, genome["genus"], genome["species"], record_id] + [record[c] for c in columns[5:]])
             lengths = sorted(int(record["length"]) for _, record in rows)
             with_product = {g["accession"] for g, _ in rows}
-            perfect = {g["accession"] for g, r in rows if r["mismatches_forward"] == 0 and r["mismatches_reverse"] == 0}
+            perfect = {g["accession"] for g, r in rows
+                       if r["method"] == "pcr" and r["mismatches_forward"] == 0 and r["mismatches_reverse"] == 0}
+            homology = {g["accession"] for g, r in rows if r["method"] == "homology"}
             coverage.writerow([name, amplicon.target, amplicon.scope, amplicon.documented_bp or "", len(fastas), len(with_product), n_myco,
-                               len({g["accession"] for g, _ in rows if g["genus"] == MYCOBACTERIUM}), len(perfect),
+                               len({g["accession"] for g, _ in rows if g["genus"] == MYCOBACTERIUM}), len(perfect), len(homology),
                                len({str(r["sequence"]) for _, r in rows}),
                                lengths[0] if lengths else "", lengths[len(lengths) // 2] if lengths else "", lengths[-1] if lengths else ""])
     with (args.out / "missing_genomes.tsv").open("w", newline="") as handle:

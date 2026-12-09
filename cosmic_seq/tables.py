@@ -5,9 +5,11 @@ import csv
 from dataclasses import dataclass
 from pathlib import Path
 
+from .homology import homology_products
 from .insilico import Product, Sites, clean_primer, encode, primer_sites, products, read_fasta
 
 DIRECTIONS = ("forward", "reverse")
+FALLBACKS = ("", "homology")  # `fallback` column of amplicons.tsv
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,7 @@ class Amplicon:
     use: str
     sequenced_with: str
     protocol: str
+    fallback: str = ""  # "homology": genomes without a primer product get the region homologous to H37Rv's
 
 
 def _rows(path: Path) -> list[dict[str, str]]:
@@ -58,7 +61,9 @@ def load_amplicons(path: Path, primers: dict[str, Primer]) -> dict[str, Amplicon
     for row in _rows(path):
         amplicon = Amplicon(row["amplicon"], row["target"], row["scope"], row["forward"], row["reverse"],
                             int(row["documented_bp"]) if row["documented_bp"] else None, row["use"],
-                            row["sequenced_with"], row["protocol"])
+                            row["sequenced_with"], row["protocol"], row.get("fallback") or "")
+        if amplicon.fallback not in FALLBACKS:
+            raise ValueError(f"{path.name}: amplicon {amplicon.name!r} has fallback {amplicon.fallback!r}")
         if amplicon.name in amplicons:
             raise ValueError(f"{path.name}: amplicon {amplicon.name!r} listed twice")
         for name, direction in ((amplicon.forward, "forward"), (amplicon.reverse, "reverse")):
@@ -89,13 +94,24 @@ def best(found: list[Product]) -> list[Product]:
 
 
 def genome_products(fasta: Path, primers: dict[str, Primer], amplicons: dict[str, Amplicon],
-                    max_mismatches: int, max_product: int) -> dict[str, list[Product]]:
-    """{amplicon: best products} of one genome. Each primer is searched once per contig, in both orientations."""
+                    max_mismatches: int, max_product: int,
+                    templates: dict[str, str] | None = None) -> dict[str, list[Product]]:
+    """{amplicon: best products} of one genome. Each primer is searched once per contig, in both orientations.
+
+    `templates` ({amplicon: H37Rv product}) turns on the homology fallback: an amplicon with `fallback=homology` and
+    a template that has no primer product on the genome gets the homologous region (`homology.homology_products`).
+    """
     used = {name for a in amplicons.values() for name in (a.forward, a.reverse)}
     found: dict[str, list[Product]] = {name: [] for name in amplicons}
-    for contig, seq in read_fasta(fasta).items():
+    contigs = read_fasta(fasta)
+    for contig, seq in contigs.items():
         codes = encode(seq)
         sites: dict[str, Sites] = {name: primer_sites(codes, primers[name].sequence, max_mismatches) for name in sorted(used)}
         for amplicon in amplicons.values():
             found[amplicon.name] += products(contig, seq, sites[amplicon.forward], sites[amplicon.reverse], max_product)
-    return {name: best(prods) for name, prods in found.items()}
+    result = {name: best(prods) for name, prods in found.items()}
+    for name, amplicon in amplicons.items():
+        if not result[name] and amplicon.fallback == "homology" and templates and name in templates:
+            result[name] = homology_products(contigs, templates[name], primers[amplicon.forward].sequence,
+                                             primers[amplicon.reverse].sequence)
+    return result
